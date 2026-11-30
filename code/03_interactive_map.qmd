@@ -1,0 +1,138 @@
+---
+title: "03_interactive_map"
+format: html
+---
+```{r}
+if(!requireNamespace("sf", quietly = TRUE)){install.packages("sf")}
+if(!requireNamespace("leaflet", quietly = TRUE)){install.packages("leaflet")}
+if(!requireNamespace("tidyverse", quietly = TRUE)){install.packages("tidyverse")}
+if(!requireNamespace("here", quietly=TRUE)){install.packages("here")}
+
+library(sf)
+library(leaflet)
+library(tidyverse)
+library(here)
+```
+
+```{r here}
+here::i_am("code/03_interactive_map.qmd")
+```
+
+```{r paths}
+input_path <- here("input")
+```
+
+
+
+```{r find-spatial-data}
+
+# Find geodatabase directories
+gdb_paths <- list.dirs(
+  input_path,
+  recursive = TRUE,
+  full.names = TRUE
+) |>
+  str_subset(regex("\\.gdb$", ignore_case = TRUE))
+
+# Find GeoJSON files
+geojson_paths <- list.files(
+  input_path,
+  pattern = "\\.geojson$",
+  recursive = TRUE,
+  full.names = TRUE,
+  ignore.case = TRUE
+)
+```
+
+A geodatabase can contain multiple layers. Examine available layers and geometry types.
+
+```{r gdb-layers}
+layers <- st_layers(gdb_path)
+layers
+```
+
+| Output | What it means |
+|:-----------------------------------|:-----------------------------------|
+| `layer_name: NOAA_MPA_Inventory` | The exact layer name you can pass to `st_read()`. |
+| `geometry_type: Multi Polygon` | Each feature can contain multiple separate polygon pieces—for example, disconnected protected areas represented by one record. It does not mean each piece is a separate row. |
+| `features: 979` | There are 979 spatial records in this layer. That is not necessarily the number of distinct sites; check the site identifiers before treating it as a site count. |
+| `fields: 35` | Each feature has 35 non-geometry attribute fields describing it. |
+| `crs_name: WGS 84 / Pseudo-Mercator` | The coordinate reference system is Web Mercator, also called EPSG:3857. It uses projected coordinates in metres rather than longitude/latitude in degrees. |
+
+```{r}
+noaa_mpa <- st_read(
+  dsn = gdb_path,
+  layer = "NOAA_MPA_Inventory"
+)
+
+names(noaa_mpa)
+```
+
+```{r}
+noaa_mpa_wa <- noaa_mpa |> 
+  filter(State == "WA")
+```
+
+```{r}
+ggplot()+
+  geom_sf(data=noaa_mpa_wa)
+```
+
+::: callout-note
+Leaflet only works in EPSG:4326, so the `st_transform()` step is key
+:::
+
+```{r}
+# Leaflet needs lon/lat (WGS84, EPSG:4326)
+noaa_mpa_wa <- st_transform(noaa_mpa_wa, 4326)
+```
+
+```{r}
+agency_pal <- colorFactor("viridis", noaa_mpa_wa$Mgmt_Agen) 
+```
+
+```{r}
+leaflet(noaa_mpa_wa) |>
+  addTiles() |>          # or addProviderTiles(providers$CartoDB.Positron)
+  addPolygons( fillColor = ~agency_pal(Mgmt_Agen),
+               fillOpacity = 0.6,
+               color = "grey30",
+               weight = 1,
+               highlightOptions = highlightOptions(weight = 3, 
+                                                   color = "white"),
+               label = ~Site_Name,
+               popup = ~paste0("<b>Agency:</b> ", Mgmt_Agen,
+                               "<b>", Site_Name, "</b>")
+  ) |>
+  addLegend(pal = agency_pal, values = ~Mgmt_Agen, title = "Management agency", opacity = 0.8)
+```
+
+```{r}
+by_agency <- split(noaa_mpa_wa, noaa_mpa_wa$Mgmt_Agen)
+
+m <- leaflet() |>
+  addProviderTiles(providers$Esri.WorldGrayCanvas)
+
+# Add one polygon layer per agency, each in its own group
+for (ag in names(by_agency)) {
+  m <- m |>
+    addPolygons(
+      data = by_agency[[ag]],
+      group = ag,
+      fillColor = agency_pal(ag),
+      fillOpacity = 0.6,
+      color = "grey30",
+      weight = 1,
+      highlightOptions = highlightOptions(weight = 3, color = "white", bringToFront = TRUE),
+      label = ~Site_Name,
+      popup = ~paste0("<b>Agency:</b> ", Mgmt_Agen)
+    )
+}
+
+m |>
+  addLayersControl(
+    overlayGroups = names(by_agency),
+    options = layersControlOptions(collapsed = FALSE)
+  ) |>
+  addLegend(pal = agency_pal, values = noaa_mpa_wa$Mgmt_Agen, title = "Management agency", opacity = 0.8)
+```

@@ -1,0 +1,3 @@
+name,download_url,website_link
+geo_salish_sea,https://hub.arcgis.com/api/download/v1/items/c5f923f0930b4c3e8314e0636fb96401/geojson?redirect=false&layers=0&spatialRefId=4326,https://geo.wa.gov/datasets/c5f923f0930b4c3e8314e0636fb96401/explore?location=48.993105%2C-123.289175%2C7
+geo_wa_state,https://hub.arcgis.com/api/v3/datasets/a77ee02fab3e4793b274ec52b7a523d8_10/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1,https://geo.wa.gov/datasets/a77ee02fab3e4793b274ec52b7a523d8/explore?location=47.265200%2C-120.817600%2C7

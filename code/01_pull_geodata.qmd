@@ -1,0 +1,412 @@
+---
+title: "Pull spatial data from publicly available sources"
+format: html
+---
+
+```{r load-libraries}
+if(!requireNamespace("tidyverse", quietly = TRUE)){install.packages("tidyverse")}
+if(!requireNamespace("here", quietly=TRUE)){install.packages("here")}
+
+library(tidyverse)
+library(here)
+```
+
+```{r here}
+here::i_am("code/01_pull_geodata.qmd")
+```
+
+::: callout-note
+The `here:i_am("code/01_pull_geodata.qmd")` line sets the path to the code file so that when you use `here::here` the path is relative to the project root. If you move the `.qmd` file or rename it edit the above code chunk to reflect those changes.
+:::
+
+# Background
+
+This script is going to download publicly available spatial data into the `input` folder of this repository. These spatial datasets are large, and will not be tracked using `git`. To reproduce the analysis downstream, the code chunks in this `R quarto notebook` will need to be run first.
+
+There are 4 different categories of spatial data that we need to download.
+
+- marine vegetation (`input/marveg`)
+
+- protected areas (`input/pa`)
+
+- dnr lands status (`input/dnr`)
+
+- geography (`input/geo`)
+
+# Marine Vegetation
+
+<https://experience.arcgis.com/experience/028ded90c96c46eab38ecf72bd8ec847/?block_id=layout_0_block_9>
+
+- [WA Kelp Linear Extent](https://github.com/WA-Nearshore/wa-kelp-linear-extent/tree/main) , Gray McKenna
+
+Would like to add [Floating Kelp Forest Indicator for WA State](https://experience.arcgis.com/experience/26b6d44bdef04470ad49cf42a8a2c585) to get trends in kelp distribution over time...
+
+```{r marveg-urls}
+# marine veg
+marveg_kelp_linear_url <-paste0("https://fortress.wa.gov/dnr/adminsa/gisdata/datadownload/floating_kelp_linear_extent.zip")
+marveg_kelp_linear_site <- paste0("https://experience.arcgis.com/experience/e03ea8b2a6574e4094230aff5e862626/page/Table-Explorer?views=About")
+
+marveg_svmp_url <- paste0("https://fortress.wa.gov/dnr/adminsa/gisdata/datadownload/SVMP_distribution.zip")
+marveg_svmp_site <- paste0("https://storymaps.arcgis.com/stories/062778d5233542b19fc7f209c58637c2")
+```
+
+```{r marveg-inventory}
+# Name a download directory
+marveg_path <- here("input", "marveg")
+
+# Create download inventory
+marveg_downloads <- mget(ls(pattern = "^marveg.*_url$")) |> 
+  enframe(name = "name", value = "download_url") |>
+  unnest_longer(download_url) |>
+  mutate(
+    name = str_remove(name, "_url$")
+  )
+
+# Create websites dataframe
+marveg_websites <- mget(ls(pattern = "^marveg.*_site$")) |> 
+  enframe(name = "name", value = "website_link") |> 
+  unnest_longer(website_link) |> 
+  mutate(
+    name = str_remove(name, "_site$")
+  )
+
+# Left join spatial data download inventory with source websites
+marveg_inventory <-  marveg_downloads |> 
+  left_join(marveg_websites)
+
+# Save inventory
+write_csv(marveg_inventory, here("input", "marveg", "marveg_inventory.csv"))
+```
+
+```{r marveg-download}
+for (i in seq_len(nrow(marveg_inventory))) {
+  
+  name <- marveg_inventory$name[i]
+  url <- marveg_inventory$download_url[i]
+  
+  message("Downloading: ", name)
+  
+  if (str_detect(url, "filegdb|\\.zip$")) {
+    
+    # Download and extract ZIP archive
+    zip_path <- file.path(marveg_path, paste0(name, ".zip"))
+    
+    download.file(url, zip_path, mode = "wb")
+    unzip(zip_path, exdir = file.path(marveg_path, name))
+    
+  } else if (str_detect(url, "geojson")) {
+    
+    # Download GeoJSON
+    geojson_path <- file.path(marveg_path, paste0(name, ".geojson"))
+    
+    download.file(url, geojson_path, mode = "wb")
+    
+  } else {
+    
+    warning("Unrecognized file type: ", name)
+    
+  }
+}
+```
+
+# Protected Areas
+
+## NOAA MPA Inventory
+
+The [NOAA Marine Protected Areas Inventory](https://marineprotectedareas.noaa.gov/dataanalysis/mpainventory/) hosts a publicly available Downloadable GIS data link. The link I'm using here was the inventory as it stands in November 2026, which was last updated in 2023 :
+
+<https://marineprotectedareas.noaa.gov/media/data/NOAA_Marine_Protected_Areas_Inventory_2023.zip>
+
+- [Shellfish](https://geo.wa.gov/datasets/4f44ee1add624826a6d58b2c7e5d108e/about)
+
+- BLM lands
+
+  `blm_url <- paste0("https://hub.arcgis.com/api/download/v1/items/9d7a88473e384e788d7ecc1a875b8ae7/filegdb?redirect=false&layers=1")`
+
+```{r pa-urls}
+# protected areas
+
+## marine
+pa_noaa_mpa_url <- paste0("https://marineprotectedareas.noaa.gov/media/data/NOAA_Marine_Protected_Areas_Inventory_2023.zip")
+pa_noaa_mpa_site <- paste0("https://marineprotectedareas.noaa.gov/dataanalysis/mpainventory/")
+
+## terrestrial
+pa_wa_parks_url <- paste0("https://geo.wa.gov/api/download/v1/items/3385b003af5248e59c1fa68e1411c446/filegdb?layers=2")
+pa_wa_parks_site <- paste0("https://geo.wa.gov/datasets/3385b003af5248e59c1fa68e1411c446/explore?location=47.264943%2C-120.839651%2C7")
+```
+
+```{r pa-inventory}
+# Name a download directory
+pa_path <- here("input", "pa")
+
+# Create download inventory
+pa_downloads <- mget(ls(pattern = "^pa.*_url$")) |> 
+  enframe(name = "name", value = "download_url") |>
+  unnest_longer(download_url) |>
+  mutate(
+    name = str_remove(name, "_url$")
+  )
+
+# Create websites dataframe
+pa_websites <- mget(ls(pattern = "^pa.*_site$")) |> 
+  enframe(name = "name", value = "website_link") |> 
+  unnest_longer(website_link) |> 
+  mutate(
+    name = str_remove(name, "_site$")
+  )
+
+# Left join spatial data download inventory with source websites
+pa_inventory <-  pa_downloads |> 
+  left_join(pa_websites)
+
+# Save inventory
+write_csv(pa_inventory, here("input", "pa", "pa_inventory.csv"))
+```
+
+```{r pa-download}
+for (i in seq_len(nrow(pa_inventory))) {
+  
+  name <- pa_inventory$name[i]
+  url <- pa_inventory$download_url[i]
+  
+  message("Downloading: ", name)
+  
+  if (str_detect(url, "filegdb|\\.zip$")) {
+    
+    # Download and extract ZIP archive
+    zip_path <- file.path(pa_path, paste0(name, ".zip"))
+    
+    download.file(url, zip_path, mode = "wb")
+    unzip(zip_path, exdir = file.path(pa_path, name))
+    
+  } else if (str_detect(url, "geojson")) {
+    
+    # Download GeoJSON
+    geojson_path <- file.path(pa_path, paste0(name, ".geojson"))
+    
+    download.file(url, geojson_path, mode = "wb")
+    
+  } else {
+    
+    warning("Unrecognized file type: ", name)
+    
+  }
+}
+```
+
+# DNR Lands
+
+Aquatic & terrestrial
+
+```{r dnr-urls}
+# dnr lands
+dnr_aquatic_url <- paste0("https://hub.arcgis.com/api/v3/datasets/b9c2cbce09e34695b12e98c113b0765d_1/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1")
+dnr_aquatic_site <- paste0("https://geo.wa.gov/datasets/wadnr::aquatic-parcel-ownership/explore?location=47.261350%2C-120.817550%2C6")
+
+dnr_land_url <- paste0("https://hub.arcgis.com/api/v3/datasets/f0419317aee24072846efb73e75b0755_6/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1")
+dnr_land_site <- paste0("https://geo.wa.gov/datasets/f0419317aee24072846efb73e75b0755/explore?location=47.269450%2C-120.735050%2C7")
+```
+
+```{r dnr-inventory}
+# Name a download directory
+dnr_path <- here("input", "dnr")
+
+# Create download inventory
+dnr_downloads <- mget(ls(pattern = "^dnr.*_url$")) |> 
+  enframe(name = "name", value = "download_url") |>
+  unnest_longer(download_url) |>
+  mutate(
+    name = str_remove(name, "_url$")
+  )
+
+# Create websites dataframe
+dnr_websites <- mget(ls(pattern = "^dnr.*_site$")) |> 
+  enframe(name = "name", value = "website_link") |> 
+  unnest_longer(website_link) |> 
+  mutate(
+    name = str_remove(name, "_site$")
+  )
+
+# Left join spatial data download inventory with source websites
+dnr_inventory <-  dnr_downloads |> 
+  left_join(dnr_websites)
+
+# Save inventory
+write_csv(dnr_inventory, here("input", "dnr", "dnr_inventory.csv"))
+```
+
+```{r dnr-download}
+options(timeout = 1800)
+  
+for (i in seq_len(nrow(dnr_inventory))) {
+  
+  name <- dnr_inventory$name[i]
+  url <- dnr_inventory$download_url[i]
+  
+  message("Downloading: ", name)
+  
+  if (str_detect(url, "filegdb|\\.zip$")) {
+    
+    # Download and extract ZIP archive
+    zip_path <- file.path(dnr_path, paste0(name, ".zip"))
+    
+    download.file(url, zip_path, mode = "wb")
+    unzip(zip_path, exdir = file.path(dnr_path, name))
+    
+  } else if (str_detect(url, "geojson")) {
+    
+    # Download GeoJSON
+    geojson_path <- file.path(dnr_path, paste0(name, ".geojson"))
+    
+    download.file(url, geojson_path, mode = "wb", method="libcurl")
+    
+  } else {
+    
+    warning("Unrecognized file type: ", name)
+    
+  }
+}
+```
+
+# Geography
+
+- [WRIA](https://geo.wa.gov/datasets/df827f607eb347d49a6cca071ce66d5e/explore?location=47.627403%2C-121.597629%2C8) (subbasin?)
+
+  > `wria_url <-paste0("https://hub.arcgis.com/api/download/v1/items/df827f607eb347d49a6cca071ce66d5e/geojson?redirect=false&layers=11&spatialRefId=4326")`
+
+```{r geo-urls}
+# geographic boundaries
+geo_wa_state_url <- paste0("https://hub.arcgis.com/api/v3/datasets/a77ee02fab3e4793b274ec52b7a523d8_10/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1")
+geo_wa_state_site <- paste0("https://geo.wa.gov/datasets/a77ee02fab3e4793b274ec52b7a523d8/explore?location=47.265200%2C-120.817600%2C7")
+
+geo_salish_sea_url <- paste0("https://hub.arcgis.com/api/download/v1/items/c5f923f0930b4c3e8314e0636fb96401/geojson?redirect=false&layers=0&spatialRefId=4326")
+geo_salish_sea_site <- paste0("https://geo.wa.gov/datasets/c5f923f0930b4c3e8314e0636fb96401/explore?location=48.993105%2C-123.289175%2C7")
+```
+
+```{r geo-inventory}
+# Name a download directory
+geo_path <- here("input", "geo")
+
+# Create download inventory
+geo_downloads <- mget(ls(pattern = "^geo.*_url$")) |> 
+  enframe(name = "name", value = "download_url") |>
+  unnest_longer(download_url) |>
+  mutate(
+    name = str_remove(name, "_url$")
+  )
+
+# Create websites dataframe
+geo_websites <- mget(ls(pattern = "^geo.*_site$")) |> 
+  enframe(name = "name", value = "website_link") |> 
+  unnest_longer(website_link) |> 
+  mutate(
+    name = str_remove(name, "_site$")
+  )
+
+# Left join spatial data download inventory with source websites
+geo_inventory <-  geo_downloads |> 
+  left_join(geo_websites)
+
+# Save inventory 
+write_csv(geo_inventory, here("input", "geo", "geo_inventory.csv"))
+```
+
+```{r geo-download}
+for (i in seq_len(nrow(geo_inventory))) {
+  
+  name <- geo_inventory$name[i]
+  url <- geo_inventory$download_url[i]
+  
+  message("Downloading: ", name)
+  
+  if (str_detect(url, "filegdb|\\.zip$")) {
+    
+    # Download and extract ZIP archive
+    zip_path <- file.path(geo_path, paste0(name, ".zip"))
+    
+    download.file(url, zip_path, mode = "wb")
+    unzip(zip_path, exdir = file.path(geo_path, name))
+    
+  } else if (str_detect(url, "geojson")) {
+    
+    # Download GeoJSON
+    geojson_path <- file.path(geo_path, paste0(name, ".geojson"))
+    
+    download.file(url, geojson_path, mode = "wb")
+    
+  } else {
+    
+    warning("Unrecognized file type: ", name)
+    
+  }
+}
+```
+
+The following code downloads the GIS data to the input folder and unzips it. You must have a connection to the internet to download the .zip file.
+
+```{r}
+
+
+# Create download inventory
+download_inventory <- mget(ls(pattern = "_url$")) |> 
+  enframe(name = "name", value = "download_url") |>
+  unnest_longer(download_url) |>
+  mutate(
+    name = str_remove(name, "_url$")
+  )
+
+# Create websites dataframe
+websites <- mget(ls(pattern = "_site$")) |> 
+  enframe(name = "name", value = "website_link") |> 
+  unnest_longer(website_link) |> 
+  mutate(
+    name = str_remove(name, "_site$")
+  )
+
+# Left join spatial data download inventory with source websites
+download_inventory <-  download_inventory |> 
+  left_join(websites)
+```
+
+# Loop and download
+
+```{r}
+for (i in seq_len(nrow(download_inventory))) {
+  
+  name <- download_inventory$name[i]
+  url <- download_inventory$download_url[i]
+  
+  message("Downloading: ", name)
+  
+  if (str_detect(url, "filegdb|\\.zip$")) {
+    
+    # Download and extract ZIP archive
+    zip_path <- file.path(input_path, paste0(name, ".zip"))
+    
+    download.file(url, zip_path, mode = "wb")
+    unzip(zip_path, exdir = file.path(input_path, name))
+    
+  } else if (str_detect(url, "geojson")) {
+    
+    # Download GeoJSON
+    geojson_path <- file.path(input_path, paste0(name, ".geojson"))
+    
+    download.file(url, geojson_path, mode = "wb")
+    
+  } else {
+    
+    warning("Unrecognized file type: ", name)
+    
+  }
+}
+```
+
+# Save the inventory
+
+```{r}
+write_csv(download_inventory, here("input", "download_inventory.csv"))
+```
+
+```{r}
+sessionInfo()
+```

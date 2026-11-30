@@ -1,0 +1,3 @@
+This is where we download the marine vegetation distribution and trends spatial data. 
+These datasets will be updated in the future, and the ability to re-run this analysis with future marine veg distribution is the main motivator behind making this workflow reproducible with quarto notebooks in `R`. 
+The datasets can be viewed in the `marveg_inventory.csv`. I need to figure out how to include a date downloaded column in the inventory. 
