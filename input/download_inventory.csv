@@ -1,0 +1,9 @@
+name,download_url,website_link
+marveg_kelp_linear,https://fortress.wa.gov/dnr/adminsa/gisdata/datadownload/floating_kelp_linear_extent.zip,https://experience.arcgis.com/experience/e03ea8b2a6574e4094230aff5e862626/page/Table-Explorer?views=About
+marveg_svmp,https://fortress.wa.gov/dnr/adminsa/gisdata/datadownload/SVMP_distribution.zip,https://storymaps.arcgis.com/stories/062778d5233542b19fc7f209c58637c2
+pa_noaa_mpa,https://marineprotectedareas.noaa.gov/media/data/NOAA_Marine_Protected_Areas_Inventory_2023.zip,https://marineprotectedareas.noaa.gov/dataanalysis/mpainventory/
+pa_wa_parks,https://geo.wa.gov/api/download/v1/items/3385b003af5248e59c1fa68e1411c446/filegdb?layers=2,https://geo.wa.gov/datasets/3385b003af5248e59c1fa68e1411c446/explore?location=47.264943%2C-120.839651%2C7
+dnr_aquatic,https://hub.arcgis.com/api/v3/datasets/b9c2cbce09e34695b12e98c113b0765d_1/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1,https://geo.wa.gov/datasets/wadnr::aquatic-parcel-ownership/explore?location=47.261350%2C-120.817550%2C6
+dnr_land,https://hub.arcgis.com/api/v3/datasets/f0419317aee24072846efb73e75b0755_6/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1,https://geo.wa.gov/datasets/f0419317aee24072846efb73e75b0755/explore?location=47.269450%2C-120.735050%2C7
+geo_salish_sea,https://hub.arcgis.com/api/download/v1/items/c5f923f0930b4c3e8314e0636fb96401/geojson?redirect=false&layers=0&spatialRefId=4326,https://geo.wa.gov/datasets/c5f923f0930b4c3e8314e0636fb96401/explore?location=48.993105%2C-123.289175%2C7
+geo_wa_state,https://hub.arcgis.com/api/v3/datasets/a77ee02fab3e4793b274ec52b7a523d8_10/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1,https://geo.wa.gov/datasets/a77ee02fab3e4793b274ec52b7a523d8/explore?location=47.265200%2C-120.817600%2C7

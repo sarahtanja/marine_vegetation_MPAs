@@ -344,69 +344,18 @@ for (i in seq_len(nrow(geo_inventory))) {
 
 The following code downloads the GIS data to the input folder and unzips it. You must have a connection to the internet to download the .zip file.
 
-```{r}
+# Join and save the download inventory
 
+```{r join}
+download_inventory <- bind_rows(
+                          marveg_inventory,
+                          pa_inventory,
+                          dnr_inventory,
+                          geo_inventory)
 
-# Create download inventory
-download_inventory <- mget(ls(pattern = "_url$")) |> 
-  enframe(name = "name", value = "download_url") |>
-  unnest_longer(download_url) |>
-  mutate(
-    name = str_remove(name, "_url$")
-  )
-
-# Create websites dataframe
-websites <- mget(ls(pattern = "_site$")) |> 
-  enframe(name = "name", value = "website_link") |> 
-  unnest_longer(website_link) |> 
-  mutate(
-    name = str_remove(name, "_site$")
-  )
-
-# Left join spatial data download inventory with source websites
-download_inventory <-  download_inventory |> 
-  left_join(websites)
-```
-
-# Loop and download
-
-```{r}
-for (i in seq_len(nrow(download_inventory))) {
-  
-  name <- download_inventory$name[i]
-  url <- download_inventory$download_url[i]
-  
-  message("Downloading: ", name)
-  
-  if (str_detect(url, "filegdb|\\.zip$")) {
-    
-    # Download and extract ZIP archive
-    zip_path <- file.path(input_path, paste0(name, ".zip"))
-    
-    download.file(url, zip_path, mode = "wb")
-    unzip(zip_path, exdir = file.path(input_path, name))
-    
-  } else if (str_detect(url, "geojson")) {
-    
-    # Download GeoJSON
-    geojson_path <- file.path(input_path, paste0(name, ".geojson"))
-    
-    download.file(url, geojson_path, mode = "wb")
-    
-  } else {
-    
-    warning("Unrecognized file type: ", name)
-    
-  }
-}
-```
-
-# Save the inventory
-
-```{r}
 write_csv(download_inventory, here("input", "download_inventory.csv"))
 ```
 
-```{r}
+```{r sessionInfo}
 sessionInfo()
 ```

@@ -1,1 +1,3 @@
 name,download_url,website_link
+pa_noaa_mpa,https://marineprotectedareas.noaa.gov/media/data/NOAA_Marine_Protected_Areas_Inventory_2023.zip,https://marineprotectedareas.noaa.gov/dataanalysis/mpainventory/
+pa_wa_parks,https://geo.wa.gov/api/download/v1/items/3385b003af5248e59c1fa68e1411c446/filegdb?layers=2,https://geo.wa.gov/datasets/3385b003af5248e59c1fa68e1411c446/explore?location=47.264943%2C-120.839651%2C7

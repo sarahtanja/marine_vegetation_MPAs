@@ -1,1 +1,3 @@
 name,download_url,website_link
+dnr_aquatic,https://hub.arcgis.com/api/v3/datasets/b9c2cbce09e34695b12e98c113b0765d_1/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1,https://geo.wa.gov/datasets/wadnr::aquatic-parcel-ownership/explore?location=47.261350%2C-120.817550%2C6
+dnr_land,https://hub.arcgis.com/api/v3/datasets/f0419317aee24072846efb73e75b0755_6/downloads/data?format=geojson&spatialRefId=4326&where=1%3D1,https://geo.wa.gov/datasets/f0419317aee24072846efb73e75b0755/explore?location=47.269450%2C-120.735050%2C7
