@@ -1,0 +1,336 @@
+---
+title: "02_study_area"
+format: html
+---
+
+```{r load-libraries}
+if(!requireNamespace("tidyverse", quietly = TRUE)){install.packages("tidyverse")}
+if(!requireNamespace("here", quietly=TRUE)){install.packages("here")}
+if(!requireNamespace("sf", quietly = TRUE)){install.packages("sf")}
+
+library(tidyverse)
+library(here)
+library(sf)
+```
+
+```{r here}
+here::i_am("code/02_study_area.qmd")
+```
+
+# Import geographic boundaries
+
+```{r geo-st-read}
+# salish sea boundary
+geo_salish_sea <- st_read(
+  here("input", "geo", "geo_salish_sea.geojson")
+) |>
+  st_transform(26910) |>
+  st_make_valid()
+
+# WA state boundary
+geo_wa_state <- st_read(
+  here("input", "geo", "geo_wa_state.geojson")
+) |>
+  st_transform(26910) |>
+  st_make_valid()
+
+# water resource inventory areas
+geo_wria <- st_read(
+  here("input", "geo", "geo_wria.geojson")
+) |>
+  st_transform(26910) |>
+  st_make_valid()
+
+# salish sea basins
+geo_ss_basins <- st_read(
+  here("input", "geo", "geo_puget_sound_basins", "shapefile_4071.shp")
+  )|> 
+    st_transform(26910) |> 
+    st_make_valid()
+```
+
+# Create Puget Sound study area boundaries
+
+```{r puget-sound-bound}
+# clip salish sea to wa state boundary to make puget sound boundary
+geo_puget_sound <- st_intersection(
+  st_union(geo_salish_sea),
+  st_union(geo_wa_state)) |>
+  st_as_sf()
+
+# clip wria's to those in the puget sound
+geo_ps_wria <- st_intersection(
+  geo_wria,
+  st_union(st_geometry(geo_puget_sound))
+)
+
+# clip salish sea basins to those in the puget sound
+geo_ps_basins <- st_intersection(
+  geo_ss_basins, 
+  st_union(st_geometry(geo_puget_sound))
+)
+```
+
+```{r puget-sound-quick-map}
+ggplot()+
+  geom_sf(data=geo_puget_sound)
+```
+
+```{r wria-quick-map}
+ggplot()+
+  geom_sf(data=geo_ps_wria)
+```
+
+```{r basins-quick-map}
+ggplot()+
+  geom_sf(data=geo_puget_sound)+
+  geom_sf(data=geo_ps_basins)
+```
+
+# Make geo_map
+
+```{r geo-names}
+names(geo_puget_sound)
+names(geo_ps_wria)
+names(geo_ps_basins)
+```
+
+::: callout-note
+`geo_puget_sound` is one polygon
+
+`geo_ps_wria` contains the watershed names under the column `WRIA_NM`
+
+`geo_ps_basins` contains puget sound sub-basin names under the column `NAMES`
+:::
+
+```{r}
+#| label: geographic-base-map
+
+# Define reusable geographic layer groups
+geo_groups <- c(
+  "Puget Sound",
+  "WRIA boundaries",
+  "Basin boundaries"
+)
+
+# Initialize interactive map
+geo_map <- leaflet() |>
+  addProviderTiles(providers$Esri.WorldGrayCanvas) |>
+  
+  # Define layer drawing order
+  addMapPane("puget_sound", zIndex = 410) |>
+  addMapPane("basins", zIndex = 420) |>
+  addMapPane("wria", zIndex = 430) |>
+  addMapPane("protected_areas", zIndex = 440) |>
+  
+  # Puget Sound boundary
+  addPolygons(
+    data = st_transform(geo_puget_sound, 4326),
+    group = "Puget Sound",
+    label = "Puget Sound",
+    color = "steelblue",
+    weight = 1,
+    fillColor = "lightblue",
+    fillOpacity = 0.05,
+    options = pathOptions(pane = "puget_sound"),
+    highlightOptions = highlightOptions(
+      weight = 3,
+      fillOpacity = 0.15,
+      bringToFront = FALSE
+    )
+  ) |>
+  
+  # WRIA boundaries
+  addPolygons(
+    data = st_transform(geo_ps_wria, 4326),
+    group = "WRIA boundaries",
+    label = ~WRIA_NM,
+    color = "sienna",
+    weight = 1.5,
+    fillColor = "khaki4",
+    fillOpacity = 0.05,
+    options = pathOptions(pane = "wria"),
+    highlightOptions = highlightOptions(
+      weight = 3,
+      fillOpacity = 0.3,
+      bringToFront = FALSE
+    )
+  ) |>
+  
+  # Basin boundaries
+  addPolygons(
+    data = st_transform(geo_ps_basins, 4326),
+    group = "Basin boundaries",
+    label = ~NAME,
+    color = "darkslategrey",
+    weight = 1.5,
+    fillColor = "darkslategrey",
+    fillOpacity = 0.05,
+    options = pathOptions(pane = "basins"),
+    highlightOptions = highlightOptions(
+      weight = 3,
+      fillOpacity = 0.3,
+      bringToFront = FALSE
+    )
+  ) |>
+  
+  # Geographic layer toggles
+  addLayersControl(
+    overlayGroups = geo_groups,
+    options = layersControlOptions(collapsed = FALSE)
+  ) |>
+  
+  addScaleBar(position = "bottomleft")
+
+geo_map
+```
+
+# Filter protected areas to within Puget Sound
+
+Using (st_filter) retains entire protected areas that intersect the study area, including portions outside the boundary.
+
+![](st_filter.png)
+
+Pull in protected area data
+
+```{r}
+#| label: find-spatial-data
+
+pa_path <- here("input", "pa")
+
+# Find file geodatabase directories
+gdb_paths <- list.dirs(
+  pa_path,
+  recursive = TRUE,
+  full.names = TRUE
+) |>
+  str_subset(regex("\\.gdb$", ignore_case = TRUE))
+
+# Find standalone spatial files
+spatial_paths <- list.files(
+  pa_path,
+  pattern = "\\.(geojson|shp|gpkg)$",
+  recursive = TRUE,
+  full.names = TRUE,
+  ignore.case = TRUE
+)
+
+# Combine all spatial dataset paths
+pa_paths <- c(gdb_paths, spatial_paths)
+
+# Assign dataset names from file or directory names
+names(pa_paths) <- tools::file_path_sans_ext(basename(pa_paths))
+
+# Display discovered datasets
+pa_paths
+```
+
+```{r}
+#| label: import-spatial-data
+
+pa_data <- map(pa_paths, function(path) {
+  
+  # Identify spatial layers within each dataset
+  layers <- st_layers(path)$name
+  
+  # Import each layer into a named list
+  set_names(layers) |>
+    map(function(layer) {
+      
+      st_read(
+        dsn = path,
+        layer = layer,
+        quiet = TRUE
+      )
+      
+    })
+  
+})
+```
+
+```{r}
+# Filter all protected area layers to the study area
+pa_data_filtered <- pa_data |>
+  map_depth(2, ~ .x |>
+              st_transform(st_crs(geo_study_area)) |>
+              st_filter(geo_study_area)
+  )
+```
+
+```{r}
+# Before filtering
+map_depth(pa_data, 2, nrow)
+
+# After filtering
+map_depth(pa_data_filtered, 2, nrow)
+```
+
+::: callout-caution
+- NOAA MPA inventory went from 979 to 57
+
+- WA State Parks went from 207 to 110
+
+These may or may not be redundant! Check for duplicates when matching up the metadata under common column names (attributes)!
+:::
+
+```{}
+```
+
+![](zindex.png)
+
+Now let's add in the protected areas
+
+```{r}
+
+# Flatten nested list of protected area layers
+pa_layers <- pa_data_filtered |>
+  list_flatten(name_spec = "{outer}_{inner}")
+
+pa_map <- geo_map |> 
+# Add each protected area layer
+for (name in names(pa_layers)) {
+  
+  layer <- pa_layers[[name]] |>
+    st_transform(4326)
+  
+  # Skip empty layers
+  if (nrow(layer) == 0) next
+  
+  # Create dataset-specific hover labels
+  hover_label <- case_when(
+    str_detect(name, "NOAA_MPA") ~ paste0(
+      "<b>", layer$Site_Name, "</b><br>",
+      "Government level: ", layer$Gov_Level
+    ),
+    str_detect(name, "Park_Boundaries") ~ paste0(
+      "<b>", layer$ParkName, "</b><br>",
+      "Category: ", layer$Category
+    ),
+    TRUE ~ rep(name, nrow(layer))
+  )
+  
+  pa_map <- pa_map |>
+    addPolygons(
+      data = layer,
+      fillColor = "darkgreen",
+      fillOpacity = 0.5,
+      stroke = FALSE,
+      group = name,
+      label = map(hover_label, htmltools::HTML),
+      highlightOptions = highlightOptions(
+        weight = 2,
+        color = "pink",
+        fillOpacity = 0.8,
+        bringToFront = TRUE
+      )
+    )
+}
+```
+
+# Filter marveg within Puget Sound
+
+```{r}
+
+```
+
+# Filter DNR lands within Puget Sound

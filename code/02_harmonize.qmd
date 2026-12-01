@@ -3,7 +3,7 @@ title: "Harmonize disparate spatial data"
 format: html
 ---
 
-```{r}
+```{r load-libraries}
 if(!requireNamespace("tidyverse", quietly = TRUE)){install.packages("tidyverse")}
 if(!requireNamespace("here", quietly=TRUE)){install.packages("here")}
 if(!requireNamespace("sf", quietly = TRUE)){install.packages("sf")}
@@ -17,70 +17,209 @@ library(sf)
 here::i_am("code/02_harmonize.qmd")
 ```
 
+# Background
+
 ```{r paths}
 input_path <- here("input")
+pa_path <- here("input", "pa")
 ```
 
 - NAD 1983 UTM Zone 10N , EPSG:26910, projected coordinate reference system (CRS) for Puget Sound spatial analysis, with units in meters.
 
-# Common attributes
-```{r}
-  # Define common attributes and their types
-  attributes <- list(
-    id = NA_character_,
-    name = NA_character_,
-    type = NA_character_,
-    agency = NA_character_,
-    jurisdiction = NA_character_,
-    year_est = NA_integer_,
-    source_dataset = NA_character_,
-    source_id = NA_character_,
-    source_url = NA_character_,
-    legal_authority = NA_character_,
-    management_url = NA_character_,
-    area_m2 = NA_real_
-  )
-```
+# Harmonize protected areas
 
-# Harmonize function
-```{r}
+Here we are really just making sure the columns across the disparate protected area datasets have the same names. These column names could be referred to as "attributes", or just standardized protected area metadata. To do that we should:
 
-```
+1.  Check out the data
+2.  Define the attributes of interest to us
+3.  Make one dataframe with all our protected areas and their attributes
 
+## Check out the data
 
 ```{r find-spatial-data}
-# Find geodatabase directories
-gdb_paths <- list.dirs(
-  input_path,
+# look in the input/pa folder for spatial data
+# Find geodatabase directories   
+pa_paths <- list.dirs(
+  pa_path,
   recursive = TRUE,
   full.names = TRUE
 ) |>
   str_subset(regex("\\.gdb$", ignore_case = TRUE))
-
-
-# Find GeoJSON files
-geojson_paths <- list.files(
-  input_path,
-  pattern = "\\.geojson$",
-  recursive = TRUE,
-  full.names = TRUE,
-  ignore.case = TRUE
-)
 ```
 
-The following code chunk creates a nested named list organized by geodatabase and layer.
+::: callout-caution
+For now our `pa` inputs only include `.gdb` files... this may change as we add more protected area boundaries to this analysis. For now I'm going to move forward with what we have, but in the future we will need to modify the above code chunk to include other files types as needed.
+
+For example... if we need to find `.geojson` files:
+
+`geojson_paths <- list.files( pa_path, pattern = "\.geojson$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE )`
+:::
+
+The following code chunk creates a nested named list `gdb_data` organized by geodatabase and layer.
 
 ```{r}
-gdb_data <- map(gdb_paths, function(path) {
-
+pa_data <- map(pa_paths, function(path) {
+  
   layers <- st_layers(path)$name
-
+  
   map(layers, function(layer) {
     st_read(dsn = path, layer = layer, quiet = TRUE)
   }) |>
     set_names(layers)
-
+  
 }) |>
-  set_names(tools::file_path_sans_ext(basename(gdb_paths)))
+  set_names(tools::file_path_sans_ext(basename(pa_paths)))
+
+lapply(pa_data, names)
 ```
 
+Now we want to look through the list and find each spatial database and the column names of the spatial data attributes for each.
+
+```{r}
+# Extract attribute names for each spatial layer
+attrs <- pa_data |>
+  list_flatten(name_spec = "{outer}_{inner}") |> 
+  map(names)
+
+# Determine maximum number of attributes
+max_attrs <- max(lengths(attrs))
+
+# Pad attribute lists to equal length and convert to tibble
+pa_attributes <- attrs |>
+  map(~ `length<-`(.x, max_attrs)) |>
+  as_tibble()
+
+# Display missing values as blank cells
+options(knitr.kable.NA = "")
+
+# Display attribute comparison table
+knitr::kable(pa_attributes, booktabs = TRUE)  
+```
+
+```{r}
+head(pa_data[[1]])
+```
+
+```{r}
+head(pa_data[[2]])
+```
+
+## Define data dictionary
+
+A data dictionary describes the attributes that we ultimately want to capture, independent of what is available in the public datasets.
+
+We are going to use relational tables in this analyses. That means we aren't compiling one huge dataframe, rather we are making smaller tables that all share common column identifiers (`id`, `name`).
+
+The main table will be our protected_areas
+
+| Attribute         | Data type | Description                         |
+|-------------------|-----------|-------------------------------------|
+| `pa_id`           | character | "source_dataset"\_"source_id"       |
+| `name`            | character | Protected area name                 |
+| `designation`     | character | Protected area designation          |
+| `agency`          | character | Managing agency                     |
+| `jurisdiction`    | character | Federal, state, local, tribal, etc. |
+| `realm`           | character | Marine, terrestrial, mixed          |
+| `year_est`        | integer   | Year established                    |
+| `legal_authority` | character | Establishing legal authority        |
+| `management_url`  | character | Management documentation            |
+| `source_dataset`  | character | Original dataset name               |
+| `source_layer`    | character | Original spatial layer              |
+| `source_id`       | character | Original feature identifier         |
+| `source_url`      | character | Original data source                |
+| `area_m2`         | numeric   | Calculated spatial area             |
+| `geometry`        | geometry  | Spatial polygon                     |
+
+For our protected areas database, we will combine to source dataset and the source id to identify the spatial feature so that it is unique to our new Puget Sound inventory but also contains provenance to it's source id and dataset:
+
+| Attribute | Purpose | Example |
+|----|----|----|
+| `id` | Unique identifier in your harmonized database | `wdfw_wildlife_23` |
+| `source_id` | Original feature identifier | `23` |
+| `source_dataset` | Dataset of origin | `wdfw_wildlife` |
+
+There are really two types of harmonization that we need to perform.
+
+**Attribute harmonization, or** standardizing column names.
+
+ex. `Site_Name` , `ParkName` –\> `name`
+
+**Value harmonization, or** standardizing the contents of columns.
+
+ex.
+
+```{r}
+noaa <- pa_data[["NOAA_MPAI_2023"]][["NOAA_MPA_Inventory"]]
+
+pa_noaa <- noaa |>
+  filter(State == "WA") |> 
+  transmute(
+    source_dataset = "NOAA_MPAI_2023",
+    source_layer = "NOAA_MPA_Inventory",
+    source_id = as.character(Site_ID),
+    pa_id = paste(source_dataset, source_id, sep = "_"),
+    name = Site_Name,
+    designation = Design,
+    year_est = as.integer(Estab_Yr),
+    description = NA_character_,
+    website_url = URL
+  ) |>
+  rename(geometry = SHAPE) |>
+  st_transform(26910) 
+
+```
+
+::: callout-note
+When we filter the NOAA MPA Inventory to WA State, we drop from 979 MPAs in total to 64 in the State of Washington.
+:::
+
+```{r}
+parks <- gdb_data[["5564fa91-cd99-483a-aef5-dc3af18e2ec5"]][["Park_Boundaries"]]
+
+pa_parks <- parks |>
+  transmute(
+    source_dataset = "WA_State_Parks",
+    source_layer = "Park_Boundaries",
+    source_id = as.character(ParkCode),
+    pa_id = paste(source_dataset, source_id, sep = "_"),
+    name = ParkName,
+    designation = Category,
+    year_est = NA_integer_,
+    description = Description,
+    website_url = WebPage
+  ) |>
+  rename(geometry = SHAPE) |>
+  st_transform(26910)
+```
+
+::: callout-note
+These 207 State Parks in Washington include the whole State, not just the Puget Sound. This list will be filtered down further to focus on the Puget Sound region when we use the geography layers of the WA State boundary and the Salish Sea boundary to exclude any protected areas outside of the Puget Sound boundary.
+:::
+
+```{r}
+protected_areas <- bind_rows(pa_noaa, pa_parks)
+```
+
+**Duplicate protected areas:** NOAA's MPA inventory may already include some Washington State Parks.
+
+```{r}
+
+```
+
+```{r}
+# Define attributes of interest we want to know about for each protected area. 
+attributes <- list(
+  id = NA_character_,
+  name = NA_character_,
+  type = NA_character_,
+  agency = NA_character_,
+  jurisdiction = NA_character_,
+  year_est = NA_integer_,
+  source_dataset = NA_character_,
+  source_id = NA_character_,
+  source_url = NA_character_,
+  legal_authority = NA_character_,
+  management_url = NA_character_,
+  area_m2 = NA_real_
+)
+```
