@@ -7,10 +7,12 @@ format: html
 if(!requireNamespace("tidyverse", quietly = TRUE)){install.packages("tidyverse")}
 if(!requireNamespace("here", quietly=TRUE)){install.packages("here")}
 if(!requireNamespace("sf", quietly = TRUE)){install.packages("sf")}
+if(!requireNamespace("leaflet", quietly = TRUE)){install.packages("leaflet")}
 
 library(tidyverse)
 library(here)
 library(sf)
+library(leaflet)
 ```
 
 ```{r here}
@@ -89,7 +91,7 @@ ggplot()+
 
 # Make geo_map
 
-```{r geo-names}
+```{r names}
 names(geo_puget_sound)
 names(geo_ps_wria)
 names(geo_ps_basins)
@@ -103,8 +105,7 @@ names(geo_ps_basins)
 `geo_ps_basins` contains puget sound sub-basin names under the column `NAMES`
 :::
 
-```{r}
-#| label: geographic-base-map
+```{r geographic-base-map}
 
 # Define reusable geographic layer groups
 geo_groups <- c(
@@ -121,7 +122,6 @@ geo_map <- leaflet() |>
   addMapPane("puget_sound", zIndex = 410) |>
   addMapPane("basins", zIndex = 420) |>
   addMapPane("wria", zIndex = 430) |>
-  addMapPane("protected_areas", zIndex = 440) |>
   
   # Puget Sound boundary
   addPolygons(
@@ -177,7 +177,7 @@ geo_map <- leaflet() |>
   # Geographic layer toggles
   addLayersControl(
     overlayGroups = geo_groups,
-    options = layersControlOptions(collapsed = FALSE)
+    options = layersControlOptions(collapsed = TRUE)
   ) |>
   
   addScaleBar(position = "bottomleft")
@@ -193,10 +193,10 @@ Using (st_filter) retains entire protected areas that intersect the study area, 
 
 Pull in protected area data
 
-```{r}
-#| label: find-spatial-data
+```{r find-pa-data}
 
 pa_path <- here("input", "pa")
+pa_inventory <- read_csv(here("input", "pa", "pa_inventory.csv"))
 
 # Find file geodatabase directories
 gdb_paths <- list.dirs(
@@ -216,19 +216,19 @@ spatial_paths <- list.files(
 )
 
 # Combine all spatial dataset paths
-pa_paths <- c(gdb_paths, spatial_paths)
+pa_paths <- tibble(localpath = c(gdb_paths, spatial_paths))
 
-# Assign dataset names from file or directory names
-names(pa_paths) <- tools::file_path_sans_ext(basename(pa_paths))
+# Join back paths to inventory
+pa_inv <- pa_inventory |> 
+  bind_cols(pa_paths)
 
 # Display discovered datasets
-pa_paths
+pa_inv$localpath
 ```
 
-```{r}
-#| label: import-spatial-data
+```{r import-pa-data}
 
-pa_data <- map(pa_paths, function(path) {
+pa_data <- map(pa_inv$localpath, function(path) {
   
   # Identify spatial layers within each dataset
   layers <- st_layers(path)$name
@@ -248,16 +248,16 @@ pa_data <- map(pa_paths, function(path) {
 })
 ```
 
-```{r}
-# Filter all protected area layers to the study area
+```{r filter-pa}
+# Filter all protected area layers to the puget sound
 pa_data_filtered <- pa_data |>
   map_depth(2, ~ .x |>
-              st_transform(st_crs(geo_study_area)) |>
-              st_filter(geo_study_area)
+              st_transform(st_crs(geo_puget_sound)) |>
+              st_filter(geo_puget_sound)
   )
 ```
 
-```{r}
+```{r before-after}
 # Before filtering
 map_depth(pa_data, 2, nrow)
 
@@ -273,64 +273,147 @@ map_depth(pa_data_filtered, 2, nrow)
 These may or may not be redundant! Check for duplicates when matching up the metadata under common column names (attributes)!
 :::
 
-```{}
-```
-
 ![](zindex.png)
 
-Now let's add in the protected areas
+Now let's check that the protected areas fall within the puget sound boundary.
 
-```{r}
+```{r pa-draft-map}
+# Initialize map
+pa_map <- geo_map
 
-# Flatten nested list of protected area layers
-pa_layers <- pa_data_filtered |>
-  list_flatten(name_spec = "{outer}_{inner}")
+# Rename parent datasets
+pa_data_filtered <- pa_data_filtered |>
+  set_names(c("NOAA_MPA_Inventory", "WA_State_Parks"))
 
-pa_map <- geo_map |> 
-# Add each protected area layer
-for (name in names(pa_layers)) {
+# Make a vector of the list names
+pa_datasets <- names(pa_data_filtered)
+
+# Assign a unique color to each parent dataset
+pa_pal <- colorFactor(
+  palette = "Dark2",
+  domain = pa_datasets
+)
+
+# Make colors display near layer toggle
+pa_groups <- setNames(
+  paste0(
+    "<span style='display:inline-block;",
+    "width:12px;height:12px;",
+    "margin-right:6px;",
+    "background-color:", pa_pal(pa_datasets), ";'></span>",
+    pa_datasets
+  ),
+  pa_datasets
+)
+
+# Loop through parent datasets
+for (dataset in pa_datasets) {
   
-  layer <- pa_layers[[name]] |>
-    st_transform(4326)
-  
-  # Skip empty layers
-  if (nrow(layer) == 0) next
-  
-  # Create dataset-specific hover labels
-  hover_label <- case_when(
-    str_detect(name, "NOAA_MPA") ~ paste0(
-      "<b>", layer$Site_Name, "</b><br>",
-      "Government level: ", layer$Gov_Level
-    ),
-    str_detect(name, "Park_Boundaries") ~ paste0(
-      "<b>", layer$ParkName, "</b><br>",
-      "Category: ", layer$Category
-    ),
-    TRUE ~ rep(name, nrow(layer))
-  )
-  
-  pa_map <- pa_map |>
-    addPolygons(
-      data = layer,
-      fillColor = "darkgreen",
-      fillOpacity = 0.5,
-      stroke = FALSE,
-      group = name,
-      label = map(hover_label, htmltools::HTML),
-      highlightOptions = highlightOptions(
-        weight = 2,
-        color = "pink",
-        fillOpacity = 0.8,
-        bringToFront = TRUE
+  # Loop through spatial layers within each dataset
+  for (layer in pa_data_filtered[[dataset]]) {
+    
+    # Skip empty layers
+    if (nrow(layer) == 0) next
+    
+    layer <- st_transform(layer, 4326)
+    
+    pa_map <- pa_map |>
+      addPolygons(
+        data = layer,
+        fillColor = pa_pal(dataset),
+        fillOpacity = 0.5,
+        color = pa_pal(dataset),
+        weight = 1,
+        group = pa_groups[[dataset]]
       )
-    )
+  }
 }
+
+# Add dataset toggles and legend
+pa_draftmap <- pa_map |>
+  addLayersControl(
+    overlayGroups = c(
+      geo_groups,
+      unname(pa_groups)
+    ),
+    options = layersControlOptions(collapsed = TRUE)
+  ) 
+
+pa_draftmap
 ```
 
-# Filter marveg within Puget Sound
+## Save filtered protected area set
 
-```{r}
+```{r save-pa-filtered}
+saveRDS(
+  pa_data_filtered,
+  here("output", "intermediate", "pa_data_filtered.rds")
+)
+```
 
+# Filter marveg to within Puget Sound
+
+```{r find-marveg-data}
+marveg_path <- here("input", "marveg")
+marveg_inventory <- read_csv(here("input", "marveg", "marveg_inventory.csv"))
+
+# Find file geodatabase directories
+marveg_dirs <- list.dirs(
+  marveg_path,
+  recursive = TRUE,
+  full.names = TRUE
+) |>
+  str_subset(regex("\\.gdb$", ignore_case = TRUE))
+
+# Find standalone spatial files
+marveg_files <- list.files(
+  marveg_path,
+  pattern = "\\.(geojson|shp|gpkg)$",
+  recursive = TRUE,
+  full.names = TRUE,
+  ignore.case = TRUE
+)
+
+# Combine all spatial dataset paths
+marveg_paths <- tibble(localpath = c(marveg_dirs, marveg_files))
+
+# Join back paths to inventory
+marveg_inv <- marveg_inventory |> 
+  bind_cols(marveg_paths)
+
+# Display discovered datasets
+marveg_inv$localpath
+```
+
+```{r import-marveg-data}
+marveg_data <- marveg_inv$localpath |>
+  set_names(marveg_inv$name) |>
+  map(function(path) {
+    
+    # Identify spatial layers within each dataset
+    marveglayers <- st_layers(path)$name
+    
+    # Import each layer into a named list
+    set_names(marveglayers) |>
+      map(function(layer) {
+        
+        st_read(
+          dsn = path,
+          layer = layer,
+          quiet = TRUE
+        )
+        
+      })
+  })
+```
+
+```{r filter-marveg}
+# Filter all marine veg layers to the puget sound
+marveg_data_filtered <- marveg_data |>
+  map_depth(2, ~ .x |>
+              st_transform(st_crs(geo_puget_sound)) |>
+              st_filter(geo_puget_sound)
+  )
 ```
 
 # Filter DNR lands within Puget Sound

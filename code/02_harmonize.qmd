@@ -7,10 +7,12 @@ format: html
 if(!requireNamespace("tidyverse", quietly = TRUE)){install.packages("tidyverse")}
 if(!requireNamespace("here", quietly=TRUE)){install.packages("here")}
 if(!requireNamespace("sf", quietly = TRUE)){install.packages("sf")}
+if(!requireNamespace("leaflet", quietly = TRUE)){install.packages("leaflet")}
 
 library(tidyverse)
 library(here)
 library(sf)
+library(leaflet)
 ```
 
 ```{r here}
