@@ -416,4 +416,159 @@ marveg_data_filtered <- marveg_data |>
   )
 ```
 
+```{r add-spatial-layers}
+add_spatial_layers <- function(map, spatial_data, palette) {
+  for (dataset in names(spatial_data)) {
+    for (layer in spatial_data[[dataset]]) {
+      if (nrow(layer) == 0) next
+
+      layer <- st_transform(layer, 4326)
+      geometry_types <- unique(as.character(st_geometry_type(layer)))
+
+      if (any(grepl("POLYGON", geometry_types))) {
+        map <- map |>
+          addPolygons(
+            data = layer,
+            fillColor = palette(dataset),
+            fillOpacity = 0.6,
+            color = palette(dataset),
+            weight = 1,
+            group = dataset
+          )
+      } else if (any(grepl("LINESTRING", geometry_types))) {
+        map <- map |>
+          addPolylines(
+            data = layer,
+            color = palette(dataset),
+            weight = 3,
+            opacity = 0.8,
+            group = dataset
+          )
+      } else if (any(grepl("POINT", geometry_types))) {
+        map <- map |>
+          addCircleMarkers(
+            data = layer,
+            color = palette(dataset),
+            fillColor = palette(dataset),
+            fillOpacity = 0.8,
+            radius = 4,
+            group = dataset
+          )
+      }
+    }
+  }
+
+  map
+}
+```
+
+```{r marveg-draft-map}
+marveg_datasets <- names(marveg_data_filtered)
+marveg_pal <- colorFactor("Set1", domain = marveg_datasets)
+
+# Add the marine vegetation datasets over geography and protected areas
+marveg_map <- add_spatial_layers(
+  pa_map,
+  marveg_data_filtered,
+  marveg_pal
+)
+
+marveg_draftmap <- marveg_map |>
+  addLayersControl(
+    overlayGroups = c(
+      geo_groups,
+      unname(pa_groups),
+      marveg_datasets
+    ),
+    options = layersControlOptions(collapsed = TRUE)
+  )
+
+marveg_draftmap
+```
+
 # Filter DNR lands within Puget Sound
+
+```{r find-dnr-data}
+dnr_path <- here("input", "dnr")
+dnr_inventory <- read_csv(here("input", "dnr", "dnr_inventory.csv"))
+
+# Find file geodatabase directories
+dnr_dirs <- list.dirs(
+  dnr_path,
+  recursive = TRUE,
+  full.names = TRUE
+) |>
+  str_subset(regex("\\.gdb$", ignore_case = TRUE))
+
+# Find standalone spatial files
+dnr_files <- list.files(
+  dnr_path,
+  pattern = "\\.(geojson|shp|gpkg)$",
+  recursive = TRUE,
+  full.names = TRUE,
+  ignore.case = TRUE
+)
+
+# Combine all spatial dataset paths
+dnr_paths <- tibble(localpath = c(dnr_dirs, dnr_files))
+
+# Join back paths to inventory
+dnr_inv <- dnr_inventory |>
+  bind_cols(dnr_paths)
+
+# Display discovered datasets
+dnr_inv$localpath
+```
+
+```{r import-dnr-data}
+dnr_data <- dnr_inv$localpath |>
+  set_names(dnr_inv$name) |>
+  map(function(path) {
+
+    # Identify spatial layers within each dataset
+    layers <- st_layers(path)$name
+
+    # Import each layer into a named list
+    set_names(layers) |>
+      map(function(layer) {
+        st_read(
+          dsn = path,
+          layer = layer,
+          quiet = TRUE
+        )
+      })
+  })
+```
+
+```{r filter-dnr}
+dnr_data_filtered <- dnr_data |>
+  map_depth(2, ~ .x |>
+              st_transform(st_crs(geo_puget_sound)) |>
+              st_filter(geo_puget_sound)
+  )
+```
+
+```{r dnr-draft-map}
+dnr_datasets <- names(dnr_data_filtered)
+dnr_pal <- colorFactor("Set2", domain = dnr_datasets)
+
+# Add DNR lands over geography, protected areas, and marine vegetation
+dnr_map <- add_spatial_layers(
+  marveg_map,
+  dnr_data_filtered,
+  dnr_pal
+)
+
+dnr_draftmap <- dnr_map |>
+  addLayersControl(
+    overlayGroups = c(
+      geo_groups,
+      unname(pa_groups),
+      marveg_datasets,
+      dnr_datasets
+    ),
+    options = layersControlOptions(collapsed = TRUE)
+  )
+
+dnr_draftmap
+```
